@@ -174,6 +174,8 @@ type Instance struct {
 	ExcludedDatabases []string  `json:"excluded_databases"`
 	ServerVersionNum  int       `json:"server_version_num"`
 	Downloadable      bool      `json:"downloadable"`
+	RestoreMode       string    `json:"restore_mode"`
+	Restorable        bool      `json:"restorable"`
 	CreatedAt         time.Time `json:"created_at"`
 }
 
@@ -198,6 +200,8 @@ type InstanceInput struct {
 	VaultUsernameKey  string   `json:"vault_username_key"`
 	VaultPasswordKey  string   `json:"vault_password_key"`
 	Downloadable      *bool    `json:"downloadable,omitempty"`
+	// RestoreMode — только для target; пусто — recreate.
+	RestoreMode string `json:"restore_mode,omitempty"`
 }
 
 func (c *Client) ListInstances(ctx context.Context) ([]Instance, error) {
@@ -226,4 +230,12 @@ func (c *Client) UpdateInstance(ctx context.Context, id string, in InstanceInput
 
 func (c *Client) DeleteInstance(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/api/instances/"+url.PathEscape(id), nil, nil)
+}
+
+// SetInstanceRestorable включает/выключает restore в базы target-инстанса.
+func (c *Client) SetInstanceRestorable(ctx context.Context, id string, restorable bool) (*Instance, error) {
+	var inst Instance
+	err := c.do(ctx, http.MethodPut, "/api/instances/"+url.PathEscape(id)+"/restorable",
+		map[string]bool{"restorable": restorable}, &inst)
+	return &inst, err
 }

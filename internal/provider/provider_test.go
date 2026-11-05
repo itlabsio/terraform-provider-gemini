@@ -128,10 +128,30 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.seq++
 		id := fmt.Sprintf("00000000-0000-0000-0000-%012d", f.seq)
-		inst := apply(client.Instance{ID: id, CreatedAt: time.Now()}, in)
+		inst := apply(client.Instance{ID: id, Restorable: true, CreatedAt: time.Now()}, in)
 		f.instances[id] = inst
 		f.passwords[id] = in.PlainPassword
 		writeJSON(w, http.StatusCreated, inst)
+	case strings.HasPrefix(p, "/api/instances/") && strings.HasSuffix(p, "/restorable") && r.Method == http.MethodPut:
+		id := strings.TrimSuffix(strings.TrimPrefix(p, "/api/instances/"), "/restorable")
+		inst, ok := f.instances[id]
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+			return
+		}
+		var req struct {
+			Restorable *bool `json:"restorable"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		if req.Restorable == nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "restorable is required"})
+			return
+		}
+		inst.Restorable = *req.Restorable
+		f.instances[id] = inst
+		writeJSON(w, http.StatusOK, inst)
 	case strings.HasPrefix(p, "/api/instances/"):
 		id := strings.TrimPrefix(p, "/api/instances/")
 		inst, ok := f.instances[id]
@@ -194,6 +214,14 @@ func apply(inst client.Instance, in client.InstanceInput) client.Instance {
 	inst.VaultUsernameKey, inst.VaultPasswordKey = in.VaultUsernameKey, in.VaultPasswordKey
 	if in.Downloadable != nil {
 		inst.Downloadable = *in.Downloadable
+	}
+	// Как backend: пусто → recreate; source-инстансу режим в ответе не отдаётся.
+	inst.RestoreMode = ""
+	if in.Role == "target" {
+		inst.RestoreMode = in.RestoreMode
+		if inst.RestoreMode == "" {
+			inst.RestoreMode = "recreate"
+		}
 	}
 	return inst
 }
@@ -407,4 +435,143 @@ resource "gemini_source_instance" "i" {
 			})
 		})
 	}
+}
+
+func targetConfig(url, mode, restorable string) string {
+	return providerBlock(url) + fmt.Sprintf(`
+resource "gemini_project" "p" {
+  name = "billing"
+}
+
+resource "gemini_target_instance" "t" {
+  name           = "stage-core"
+  project        = gemini_project.p.name
+  host           = "pg.stage"
+  auth_type      = "plain"
+  plain_username = "restorer"
+  %s
+  %s
+}
+`, mode, restorable)
+}
+
+func (f *fakeAPI) byName(name string) client.Instance {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, i := range f.instances {
+		if i.Name == name {
+			return i
+		}
+	}
+	return client.Instance{}
+}
+
+func TestTargetInstanceLifecycle(t *testing.T) {
+	api := newFakeAPI()
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+
+	checkAPI := func(role, mode string, restorable bool) resource.TestCheckFunc {
+		return func(*terraform.State) error {
+			i := api.byName("stage-core")
+			if i.Role != role || i.RestoreMode != mode || i.Restorable != restorable {
+				return fmt.Errorf("API instance = role %q mode %q restorable %v, want %q %q %v",
+					i.Role, i.RestoreMode, i.Restorable, role, mode, restorable)
+			}
+			return nil
+		}
+	}
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories(),
+		Steps: []resource.TestStep{
+			{
+				Config: targetConfig(srv.URL, "", ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("gemini_target_instance.t", "restore_mode", "recreate"),
+					resource.TestCheckResourceAttr("gemini_target_instance.t", "restorable", "true"),
+					checkAPI("target", "recreate", true),
+				),
+			},
+			{
+				Config: targetConfig(srv.URL, `restore_mode = "in_place"`, "restorable = false"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction("gemini_target_instance.t", plancheck.ResourceActionUpdate),
+				}},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("gemini_target_instance.t", "restore_mode", "in_place"),
+					resource.TestCheckResourceAttr("gemini_target_instance.t", "restorable", "false"),
+					checkAPI("target", "in_place", false),
+				),
+			},
+			{
+				ResourceName:            "gemini_target_instance.t",
+				ImportState:             true,
+				ImportStateId:           "stage-core",
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"plain_password_wo_version"},
+			},
+			{
+				Config: targetConfig(srv.URL, `restore_mode = "in_place_per_db"`, ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("gemini_target_instance.t", "restorable", "true"),
+					checkAPI("target", "in_place_per_db", true),
+				),
+			},
+		},
+	})
+}
+
+func TestTargetInstanceCreateNotRestorable(t *testing.T) {
+	api := newFakeAPI()
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories(),
+		Steps: []resource.TestStep{{
+			Config: targetConfig(srv.URL, "", "restorable = false"),
+			Check: func(*terraform.State) error {
+				if api.byName("stage-core").Restorable {
+					return fmt.Errorf("restorable = false was not applied on create")
+				}
+				return nil
+			},
+		}},
+	})
+}
+
+func TestTargetInstanceRoleMismatch(t *testing.T) {
+	api := newFakeAPI()
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+	api.instances["00000000-0000-0000-0000-000000000099"] = client.Instance{
+		ID: "00000000-0000-0000-0000-000000000099", Role: "source", Name: "src",
+	}
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories(),
+		Steps: []resource.TestStep{{
+			Config: providerBlock(srv.URL) + `
+resource "gemini_target_instance" "t" {
+  name       = "src"
+  host       = "h"
+  auth_type  = "vault"
+  vault_path = "secret/x"
+}
+`,
+			ResourceName:  "gemini_target_instance.t",
+			ImportState:   true,
+			ImportStateId: "src",
+			ExpectError:   regexp.MustCompile(`Not a target instance`),
+		}},
+	})
+}
+
+func TestTargetInstanceBadRestoreMode(t *testing.T) {
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories(),
+		Steps: []resource.TestStep{{
+			Config:      targetConfig("http://127.0.0.1:1", `restore_mode = "inplace"`, ""),
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile(`value must be one of`),
+		}},
+	})
 }

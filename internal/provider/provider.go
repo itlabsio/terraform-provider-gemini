@@ -103,6 +103,7 @@ func (p *geminiProvider) Resources(context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		newProjectResource,
 		newSourceInstanceResource,
+		newTargetInstanceResource,
 	}
 }
 

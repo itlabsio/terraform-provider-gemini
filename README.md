@@ -6,7 +6,11 @@ Terraform-провайдер для [Gemini](https://github.com/itlabsio/gemini)
 Ресурсы:
 
 - `gemini_project` — проект RBAC (имя = группа Keycloak верхнего уровня);
-- `gemini_source_instance` — source-инстанс PostgreSQL на source-инстансе Gemini.
+- `gemini_source_instance` — source-инстанс PostgreSQL на source-инстансе Gemini;
+- `gemini_target_instance` — target-инстанс PostgreSQL на target-инстансе Gemini.
+
+Source и target — разные инстансы Gemini со своими URL: для управления обоими
+нужны два блока `provider "gemini"` (второй — с `alias`).
 
 Документация — в [docs/](docs/), примеры — в [examples/](examples/).
 
