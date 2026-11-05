@@ -16,7 +16,7 @@ Terraform-провайдер для [Gemini](https://github.com/itlabsio/gemini)
 
 1. Клиент, например `gemini-terraform`, с включёнными *Service accounts roles*.
 2. Service-account пользователю выдаётся client-роль `superuser` клиента Gemini
-   (`gemini`): создавать проекты и инстансы может только superuser.
+   (`gemini`): создавать, менять и удалять проекты и инстансы может только superuser.
 3. В токене `aud` должен содержать клиент Gemini. Keycloak добавляет его сам для
    клиентов, чьи роли попали в токен; иначе нужен Audience mapper.
 

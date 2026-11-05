@@ -173,11 +173,13 @@ type Instance struct {
 	DiscoveryDB       string    `json:"discovery_db"`
 	ExcludedDatabases []string  `json:"excluded_databases"`
 	ServerVersionNum  int       `json:"server_version_num"`
+	Downloadable      bool      `json:"downloadable"`
 	CreatedAt         time.Time `json:"created_at"`
 }
 
 // InstanceInput — тело POST/PUT /api/instances. Пустой PlainPassword при
-// обновлении означает «оставить сохранённый».
+// обновлении означает «оставить сохранённый»; nil Downloadable — «не менять»
+// (при создании — выключено; старый backend поле не знает, поэтому nil не шлём).
 type InstanceInput struct {
 	Role              string   `json:"role"`
 	Project           *string  `json:"project,omitempty"`
@@ -195,6 +197,7 @@ type InstanceInput struct {
 	VaultRole         string   `json:"vault_role"`
 	VaultUsernameKey  string   `json:"vault_username_key"`
 	VaultPasswordKey  string   `json:"vault_password_key"`
+	Downloadable      *bool    `json:"downloadable,omitempty"`
 }
 
 func (c *Client) ListInstances(ctx context.Context) ([]Instance, error) {

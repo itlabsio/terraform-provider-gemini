@@ -41,7 +41,7 @@ func (p *geminiProvider) Metadata(_ context.Context, _ provider.MetadataRequest,
 func (p *geminiProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		Description: "Управление инстансом Gemini через его API. Нужна client-роль superuser: " +
-			"создавать проекты и инстансы может только она.",
+			"создавать, менять и удалять проекты и инстансы может только она.",
 		Attributes: map[string]schema.Attribute{
 			"url": schema.StringAttribute{
 				Optional:    true,

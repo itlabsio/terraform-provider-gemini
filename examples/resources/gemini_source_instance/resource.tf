@@ -6,6 +6,7 @@ resource "gemini_source_instance" "core" {
   ssl_mode           = "verify-full"
   discovery_db       = "app"
   excluded_databases = ["tmp"]
+  downloadable       = true
 
   auth_type                 = "plain"
   plain_username            = "backup"

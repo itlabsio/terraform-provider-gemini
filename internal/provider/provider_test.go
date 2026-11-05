@@ -192,6 +192,9 @@ func apply(inst client.Instance, in client.InstanceInput) client.Instance {
 	inst.AuthType, inst.PlainUsername = in.AuthType, in.PlainUsername
 	inst.VaultPath, inst.VaultRole = in.VaultPath, in.VaultRole
 	inst.VaultUsernameKey, inst.VaultPasswordKey = in.VaultUsernameKey, in.VaultPasswordKey
+	if in.Downloadable != nil {
+		inst.Downloadable = *in.Downloadable
+	}
 	return inst
 }
 
@@ -298,6 +301,64 @@ func TestSourceInstanceLifecycle(t *testing.T) {
 					}
 					return nil
 				},
+			},
+		},
+	})
+}
+
+func downloadableConfig(url, downloadable string) string {
+	return providerBlock(url) + fmt.Sprintf(`
+resource "gemini_source_instance" "i" {
+  name       = "dl"
+  host       = "db"
+  auth_type  = "vault"
+  vault_path = "secret/data/db"
+  %s
+}
+`, downloadable)
+}
+
+func TestSourceInstanceDownloadable(t *testing.T) {
+	api := newFakeAPI()
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+
+	check := func(want bool) resource.TestCheckFunc {
+		return func(*terraform.State) error {
+			api.mu.Lock()
+			defer api.mu.Unlock()
+			for _, i := range api.instances {
+				if i.Downloadable != want {
+					return fmt.Errorf("API downloadable = %v, want %v", i.Downloadable, want)
+				}
+			}
+			return nil
+		}
+	}
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories(),
+		Steps: []resource.TestStep{
+			{
+				Config: downloadableConfig(srv.URL, ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("gemini_source_instance.i", "downloadable", "false"),
+					check(false),
+				),
+			},
+			{
+				Config: downloadableConfig(srv.URL, "downloadable = true"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("gemini_source_instance.i", "downloadable", "true"),
+					check(true),
+				),
+			},
+			{
+				// Удаление атрибута возвращает дефолт false.
+				Config: downloadableConfig(srv.URL, ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("gemini_source_instance.i", "downloadable", "false"),
+					check(false),
+				),
 			},
 		},
 	})

@@ -15,6 +15,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listdefault"
@@ -66,6 +67,7 @@ type sourceInstanceModel struct {
 	VaultRole              types.String `tfsdk:"vault_role"`
 	VaultUsernameKey       types.String `tfsdk:"vault_username_key"`
 	VaultPasswordKey       types.String `tfsdk:"vault_password_key"`
+	Downloadable           types.Bool   `tfsdk:"downloadable"`
 	ServerVersionNum       types.Int64  `tfsdk:"server_version_num"`
 	CreatedAt              types.String `tfsdk:"created_at"`
 }
@@ -159,6 +161,12 @@ func (r *sourceInstanceResource) Schema(_ context.Context, _ resource.SchemaRequ
 			"vault_role":         optString("Роль Vault."),
 			"vault_username_key": optString("Поле секрета с логином. Задаётся вместе с vault_password_key; пусто — автоопределение."),
 			"vault_password_key": optString("Поле секрета с паролем."),
+			"downloadable": schema.BoolAttribute{
+				Optional:    true,
+				Computed:    true,
+				Default:     booldefault.StaticBool(false),
+				Description: "Разрешить админам проекта скачивать дампы баз инстанса (presigned-ссылки). По умолчанию false.",
+			},
 			"server_version_num": schema.Int64Attribute{
 				Computed:      true,
 				Description:   "server_version_num по последнему discovery (0 — не выполнялся).",
@@ -275,6 +283,7 @@ func (m *sourceInstanceModel) fill(inst *client.Instance) {
 	m.VaultRole = types.StringValue(inst.VaultRole)
 	m.VaultUsernameKey = types.StringValue(inst.VaultUsernameKey)
 	m.VaultPasswordKey = types.StringValue(inst.VaultPasswordKey)
+	m.Downloadable = types.BoolValue(inst.Downloadable)
 	m.ServerVersionNum = types.Int64Value(int64(inst.ServerVersionNum))
 	m.CreatedAt = types.StringValue(inst.CreatedAt.UTC().Format(time.RFC3339))
 	m.PlainPasswordWO = types.StringNull()
@@ -298,6 +307,11 @@ func (r *sourceInstanceResource) Create(ctx context.Context, req resource.Create
 	if err != nil {
 		resp.Diagnostics.AddError("Invalid configuration", err.Error())
 		return
+	}
+	// Backend создаёт инстанс с downloadable = false; поле шлём только при true,
+	// чтобы конфиги без него работали и со старым backend'ом (строгий JSON).
+	if plan.Downloadable.ValueBool() {
+		in.Downloadable = plan.Downloadable.ValueBoolPointer()
 	}
 	inst, err := r.client.CreateInstance(ctx, in)
 	if err != nil {
@@ -349,6 +363,9 @@ func (r *sourceInstanceResource) Update(ctx context.Context, req resource.Update
 	if err != nil {
 		resp.Diagnostics.AddError("Invalid configuration", err.Error())
 		return
+	}
+	if !plan.Downloadable.Equal(state.Downloadable) {
+		in.Downloadable = plan.Downloadable.ValueBoolPointer()
 	}
 	inst, err := r.client.UpdateInstance(ctx, state.ID.ValueString(), in)
 	if err != nil {

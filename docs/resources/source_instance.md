@@ -21,6 +21,7 @@ resource "gemini_source_instance" "core" {
   ssl_mode           = "verify-full"
   discovery_db       = "app"
   excluded_databases = ["tmp"]
+  downloadable       = true
 
   auth_type                 = "plain"
   plain_username            = "backup"
@@ -51,6 +52,7 @@ resource "gemini_source_instance" "legacy" {
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
 - `discovery_db` (String) База для discovery. Пусто — postgres.
+- `downloadable` (Boolean) Разрешить админам проекта скачивать дампы баз инстанса (presigned-ссылки). По умолчанию false.
 - `excluded_databases` (List of String) Базы, которые discovery игнорирует (postgres пропускается всегда).
 - `plain_password_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Пароль (auth_type = plain). Write-only: не попадает в state, API его не возвращает. Отправляется при создании и при смене plain_password_wo_version.
 - `plain_password_wo_version` (Number) Увеличьте, чтобы отправить новый plain_password_wo.
