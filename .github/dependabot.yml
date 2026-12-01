@@ -1,0 +1,19 @@
+version: 2
+
+# Раз в неделю — один PR на экосистему; тесты на PR ловят поломки до main.
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      gomod:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
