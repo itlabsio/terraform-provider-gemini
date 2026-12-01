@@ -1,6 +1,6 @@
 version: 2
 
-# Раз в неделю — один PR на экосистему; тесты на PR ловят поломки до main.
+# Раз в неделю — один PR на экосистему (и один на исправления уязвимостей); тесты на PR ловят поломки до main.
 updates:
   - package-ecosystem: gomod
     directory: /
@@ -9,6 +9,9 @@ updates:
     groups:
       gomod:
         patterns: ["*"]
+      gomod-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: /
@@ -16,4 +19,7 @@ updates:
       interval: weekly
     groups:
       actions:
+        patterns: ["*"]
+      actions-security:
+        applies-to: security-updates
         patterns: ["*"]
